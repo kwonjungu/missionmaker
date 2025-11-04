@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>미션 맵 생성기 (5x5)</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary': '#4f46e5',
+                        'secondary': '#f59e0b',
+                        'success': '#10b981',
+                        'grid-bg': '#f3f4f6',
+                        'obstacle-color': '#f97316',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom Styles for Grid */
+        .grid-container {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            grid-template-rows: repeat(5, minmax(0, 1fr));
+            aspect-ratio: 1 / 1; /* 1:1 비율 유지 */
+            width: 100%;
+            max-width: 500px;
+            margin: 0 auto;
+        }
+
+        .grid-cell {
+            border: 2px solid #374151;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s;
+            user-select: none;
+            position: relative;
+        }
+        .grid-cell:not(.disabled):hover {
+            background-color: rgba(79, 70, 229, 0.1);
+        }
+
+        .start-cell {
+            background-color: #ef4444; /* Red */
+            color: white;
+        }
+        .end-cell {
+            background-color: #10b981; /* Green */
+            color: white;
+        }
+
+        /* Obstacle Cone SVG Style */
+        .cone {
+            position: absolute;
+            width: 80%;
+            height: 80%;
+            filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.1));
+        }
+        
+        /* Animation for step transitions */
+        .step-transition {
+            transition: opacity 0.3s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 font-sans">
+
+    <div id="app" class="max-w-6xl mx-auto bg-white shadow-xl rounded-xl overflow-hidden p-6 md:p-10">
+
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-extrabold text-gray-900 mb-2">
+                <span class="text-primary">5x5</span> 미션 맵 생성기
+            </h1>
+            <p class="text-gray-500">단계별로 시작, 끝, 장애물 위치를 설정해 보세요.</p>
+        </header>
+
+        <div class="flex flex-col lg:flex-row gap-8">
+            
+            <!-- 좌측 패널: 설정 영역 -->
+            <div class="lg:w-1/3 bg-white p-6 border-2 border-primary/20 rounded-lg shadow-inner flex flex-col space-y-4">
+                <h2 class="text-2xl font-bold text-primary mb-4">⚙️ 미션 설정</h2>
+
+                <!-- 단계 인디케이터 -->
+                <div class="flex justify-between text-sm mb-4 border-b pb-4">
+                    <span id="step-1-indicator" class="font-semibold text-primary">1. 시작</span>
+                    <span id="step-2-indicator" class="font-semibold text-gray-400">2. 끝</span>
+                    <span id="step-3-indicator" class="font-semibold text-gray-400">3. 개수</span>
+                    <span id="step-4-indicator" class="font-semibold text-gray-400">4. 세팅</span>
+                </div>
+
+                <!-- 단계별 컨텐츠 -->
+                <div id="step-content">
+                    <!-- Step 1: Start Position -->
+                    <div id="step-1" class="step-transition">
+                        <p class="text-gray-700 mb-4">
+                            <span class="font-bold text-primary">시작 위치 (START)</span>를 맵에서 클릭하여 지정해 주세요.
+                        </p>
+                        <div id="start-display" class="p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 font-semibold hidden"></div>
+                        <button onclick="nextStep()" class="mt-4 w-full bg-primary text-white py-2 rounded-lg font-bold hover:bg-primary/90 transition-colors" disabled id="next-1">다음 단계</button>
+                    </div>
+
+                    <!-- Step 2: End Position -->
+                    <div id="step-2" class="step-transition hidden">
+                        <p class="text-gray-700 mb-4">
+                            <span class="font-bold text-success">끝 위치 (THE END)</span>를 맵에서 클릭하여 지정해 주세요.
+                        </p>
+                        <div id="end-display" class="p-3 bg-green-50 border border-green-200 rounded-lg text-green-600 font-semibold hidden"></div>
+                        <button onclick="nextStep()" class="mt-4 w-full bg-primary text-white py-2 rounded-lg font-bold hover:bg-primary/90 transition-colors" disabled id="next-2">다음 단계</button>
+                    </div>
+
+                    <!-- Step 3: Obstacle Count -->
+                    <div id="step-3" class="step-transition hidden">
+                        <label for="obstacle-count" class="block text-gray-700 font-bold mb-2">
+                            🚧 장애물 개수: <span id="count-value" class="text-secondary text-xl">3</span>개
+                        </label>
+                        <input type="range" id="obstacle-count" min="0" max="23" value="3" 
+                               oninput="handleCountChange(this.value)"
+                               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-lg">
+                        <p class="text-sm text-gray-500 mt-2">최소 0개, 최대 23개까지 설정 가능합니다.</p>
+                        <button onclick="nextStep()" class="mt-4 w-full bg-primary text-white py-2 rounded-lg font-bold hover:bg-primary/90 transition-colors">다음 단계</button>
+                    </div>
+
+                    <!-- Step 4: Obstacle Placement -->
+                    <div id="step-4" class="step-transition hidden">
+                        <p class="text-gray-700 mb-4">
+                            맵에서 <span id="target-count-display" class="font-bold text-secondary">N</span>개의 장애물 위치를 클릭하여 세팅해 주세요.
+                        </p>
+                        <div class="p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-secondary font-semibold">
+                            <span id="placed-count">0</span> / <span id="required-count">N</span> 개 배치 완료
+                        </div>
+                        <button onclick="finishMission()" class="mt-4 w-full bg-success text-white py-3 rounded-lg font-bold hover:bg-success/90 transition-colors" disabled id="finish-button">
+                            🎉 미션 생성 완료!
+                        </button>
+                    </div>
+
+                    <!-- Mission Complete -->
+                    <div id="step-5" class="step-transition hidden text-center">
+                        <p class="text-2xl font-bold text-success mb-4">미션 준비 완료!</p>
+                        <div id="mission-summary" class="p-4 bg-green-100 rounded-lg border border-success text-lg text-gray-800"></div>
+                        <button onclick="resetApp()" class="mt-6 w-full bg-red-500 text-white py-2 rounded-lg font-bold hover:bg-red-600 transition-colors">
+                            새로운 미션 생성
+                        </button>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- 우측 메인: 격자 미리보기 및 결과 -->
+            <div class="lg:w-2/3">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4">🗺️ 5x5 미션 맵</h2>
+                <div id="grid-container" class="grid grid-container bg-grid-bg rounded-lg shadow-2xl p-0.5">
+                    <!-- Grid will be rendered here by JavaScript -->
+                </div>
+                
+                <div id="message-box" class="mt-6 p-4 bg-primary/10 border-l-4 border-primary rounded-lg text-gray-800 hidden">
+                    <p class="font-semibold" id="grid-message">맵을 클릭하여 시작 위치를 지정하세요.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript Logic -->
+    <script>
+        // 상수 정의
+        const GRID_SIZE = 5;
+        const GRID_CONTAINER = document.getElementById('grid-container');
+        const MESSAGE_BOX = document.getElementById('message-box');
+        const GRID_MESSAGE = document.getElementById('grid-message');
+        const STEP_CONTENT = document.getElementById('step-content');
+        
+        // 상태 변수
+        let state = {
+            currentStep: 1,
+            startPos: null, // {r, c} (1-based index)
+            endPos: null,   // {r, c} (1-based index)
+            obstacleCountTarget: 3,
+            obstacles: []   // [{r, c}, ...] (1-based index)
+        };
+
+        // DOM 요소 참조
+        const stepIndicators = [
+            { id: 1, element: document.getElementById('step-1-indicator') },
+            { id: 2, element: document.getElementById('step-2-indicator') },
+            { id: 3, element: document.getElementById('step-3-indicator') },
+            { id: 4, element: document.getElementById('step-4-indicator') }
+        ];
+        
+        const nextButtons = {
+            1: document.getElementById('next-1'),
+            2: document.getElementById('next-2')
+        };
+
+        // SVG for Traffic Cone Obstacle
+        const coneSVG = `
+            <svg class="cone text-obstacle-color" viewBox="0 0 100 100" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+                <rect x="25" y="85" width="50" height="10" fill="#374151" rx="2"></rect>
+                <path d="M50 5 L75 85 H25 L50 5 Z" fill="currentColor"></path>
+                <rect x="30" y="70" width="40" height="10" fill="#fef3c7"></rect>
+                <rect x="35" y="55" width="30" height="10" fill="#fef3c7"></rect>
+            </svg>
+        `;
+
+        // ------------------- UI RENDER FUNCTIONS -------------------
+
+        /**
+         * 현재 상태에 맞게 격자를 다시 그립니다.
+         */
+        function renderGrid() {
+            GRID_CONTAINER.innerHTML = '';
+            for (let r = 1; r <= GRID_SIZE; r++) {
+                for (let c = 1; c <= GRID_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'grid-cell';
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+                    cell.onclick = () => handleGridClick(r, c);
+
+                    let isSpecial = false;
+
+                    // 1. 시작 위치
+                    if (state.startPos && state.startPos.r === r && state.startPos.c === c) {
+                        cell.classList.add('start-cell');
+                        cell.innerHTML = '<span class="text-xl">START</span>';
+                        isSpecial = true;
+                    } 
+                    
+                    // 2. 끝 위치
+                    else if (state.endPos && state.endPos.r === r && state.endPos.c === c) {
+                        cell.classList.add('end-cell');
+                        cell.innerHTML = '<span class="text-xl font-black">THE END</span>';
+                        isSpecial = true;
+                    } 
+                    
+                    // 3. 장애물
+                    else if (state.obstacles.some(obs => obs.r === r && obs.c === c)) {
+                        cell.classList.add('bg-gray-200');
+                        cell.innerHTML = coneSVG;
+                        isSpecial = true;
+                    }
+                    
+                    // 4. 셀 비활성화 (장애물 세팅 단계에서 시작/끝 위치는 클릭 불가)
+                    if (state.currentStep >= 4 && isSpecial) {
+                        cell.classList.add('disabled', 'opacity-75');
+                        cell.style.cursor = 'default';
+                    }
+
+                    GRID_CONTAINER.appendChild(cell);
+                }
+            }
+            updateStepUI();
+        }
+
+        /**
+         * 현재 단계에 맞게 좌측 패널과 메시지 박스를 업데이트합니다.
+         */
+        function updateStepUI() {
+            // 단계 인디케이터 업데이트
+            stepIndicators.forEach(indicator => {
+                const element = indicator.element;
+                element.classList.remove('text-primary', 'text-gray-400');
+                if (indicator.id === state.currentStep) {
+                    element.classList.add('text-primary');
+                } else if (indicator.id < state.currentStep || state.currentStep === 5) {
+                    element.classList.add('text-success', 'line-through');
+                    element.innerHTML = `${indicator.id}. ${indicator.id === 1 ? '시작' : indicator.id === 2 ? '끝' : indicator.id === 3 ? '개수' : '세팅'} ✅`;
+                } else {
+                    element.classList.add('text-gray-400');
+                }
+            });
+
+            // 단계별 컨텐츠 표시
+            for (let i = 1; i <= 5; i++) {
+                const stepElement = document.getElementById(`step-${i}`);
+                if (stepElement) {
+                    stepElement.classList.toggle('hidden', i !== state.currentStep);
+                }
+            }
+
+            // 메시지 박스 업데이트
+            MESSAGE_BOX.classList.remove('hidden');
+            let message = '';
+            
+            switch (state.currentStep) {
+                case 1:
+                    message = '맵을 클릭하여 <span class="text-primary font-bold">START</span> 위치를 지정해 주세요.';
+                    document.getElementById('start-display').classList.toggle('hidden', !state.startPos);
+                    if (state.startPos) {
+                        document.getElementById('start-display').innerHTML = `선택된 시작 위치: (${state.startPos.r}, ${state.startPos.c})`;
+                        nextButtons[1].disabled = false;
+                    } else {
+                        nextButtons[1].disabled = true;
+                    }
+                    break;
+                case 2:
+                    message = '맵을 클릭하여 <span class="text-success font-bold">THE END</span> 위치를 지정해 주세요.';
+                    document.getElementById('end-display').classList.toggle('hidden', !state.endPos);
+                    if (state.endPos) {
+                        document.getElementById('end-display').innerHTML = `선택된 끝 위치: (${state.endPos.r}, ${state.endPos.c})`;
+                        nextButtons[2].disabled = false;
+                    } else {
+                        nextButtons[2].disabled = true;
+                    }
+                    break;
+                case 3:
+                    message = `장애물 개수를 <span class="text-secondary font-bold">${state.obstacleCountTarget}개</span>로 설정했습니다.`;
+                    break;
+                case 4:
+                    const placedCount = state.obstacles.length;
+                    const requiredCount = state.obstacleCountTarget;
+                    document.getElementById('required-count').textContent = requiredCount;
+                    document.getElementById('target-count-display').textContent = requiredCount;
+                    document.getElementById('placed-count').textContent = placedCount;
+
+                    if (placedCount < requiredCount) {
+                        message = `장애물을 <span class="text-secondary font-bold">${requiredCount - placedCount}개</span> 더 배치해야 합니다.`;
+                        document.getElementById('finish-button').disabled = true;
+                    } else {
+                        message = '모든 장애물 세팅이 완료되었습니다. <span class="text-success font-bold">미션 생성 완료</span> 버튼을 눌러주세요.';
+                        document.getElementById('finish-button').disabled = false;
+                    }
+                    break;
+                case 5:
+                    MESSAGE_BOX.classList.add('hidden');
+                    renderSummary();
+                    break;
+            }
+
+            GRID_MESSAGE.innerHTML = message;
+        }
+
+        /**
+         * 미션 완료 후 요약 정보를 렌더링합니다.
+         */
+        function renderSummary() {
+            const startStr = `(${state.startPos.r}, ${state.startPos.c})`;
+            const endStr = `(${state.endPos.r}, ${state.endPos.c})`;
+            const obstacleCount = state.obstacles.length;
+            
+            document.getElementById('mission-summary').innerHTML = `
+                <p class="font-bold mb-2">미션 요약:</p>
+                <ul class="list-disc list-inside text-left mx-auto max-w-xs">
+                    <li><span class="font-semibold text-red-500">시작 위치 (START):</span> ${startStr}</li>
+                    <li><span class="font-semibold text-green-600">끝 위치 (THE END):</span> ${endStr}</li>
+                    <li><span class="font-semibold text-orange-500">총 장애물 개수:</span> ${obstacleCount}개</li>
+                </ul>
+                <p class="mt-4 font-bold">이제 이 맵으로 미션을 수행할 준비가 되었습니다!</p>
+            `;
+        }
+
+        // ------------------- EVENT HANDLERS -------------------
+
+        /**
+         * 다음 단계로 진행합니다.
+         */
+        function nextStep() {
+            if (state.currentStep < 4) {
+                state.currentStep++;
+                renderGrid();
+            }
+        }
+
+        /**
+         * 격자 클릭 이벤트 처리
+         * @param {number} r - 행 (1-based)
+         * @param {number} c - 열 (1-based)
+         */
+        function handleGridClick(r, c) {
+            const pos = {r, c};
+            const isStart = (s) => s && s.r === r && s.c === c;
+            const isEnd = (e) => e && e.r === r && e.c === c;
+            const isObstacle = state.obstacles.some(o => o.r === r && o.c === c);
+
+            switch (state.currentStep) {
+                case 1: // 시작 위치 설정
+                    state.startPos = pos;
+                    nextButtons[1].disabled = false;
+                    break;
+
+                case 2: // 끝 위치 설정
+                    if (isStart(state.startPos)) {
+                        console.log("시작 위치는 끝 위치로 지정할 수 없습니다.");
+                        return;
+                    }
+                    state.endPos = pos;
+                    nextButtons[2].disabled = false;
+                    break;
+
+                case 4: // 장애물 세팅
+                    if (isStart(state.startPos) || isEnd(state.endPos)) {
+                        console.log("시작/끝 위치에는 장애물을 배치할 수 없습니다.");
+                        return;
+                    }
+                    
+                    const required = state.obstacleCountTarget;
+                    const currentCount = state.obstacles.length;
+
+                    if (isObstacle) {
+                        // 이미 장애물이 있으면 제거
+                        state.obstacles = state.obstacles.filter(o => o.r !== r || o.c !== c);
+                    } else if (currentCount < required) {
+                        // 장애물을 추가
+                        state.obstacles.push(pos);
+                    } else {
+                        console.log("장애물 개수 제한에 도달했습니다.");
+                        return;
+                    }
+                    break;
+                
+                default:
+                    return;
+            }
+            renderGrid();
+        }
+
+        /**
+         * 장애물 개수 슬라이더 변경 처리
+         * @param {string} value - 슬라이더 값
+         */
+        function handleCountChange(value) {
+            const count = parseInt(value, 10);
+            state.obstacleCountTarget = count;
+            document.getElementById('count-value').textContent = count;
+
+            // 목표 개수보다 현재 장애물이 많으면 초과분 제거
+            if (state.obstacles.length > count) {
+                state.obstacles.splice(count);
+            }
+            // 맵 렌더링은 단계 이동 시 또는 클릭 시에만 해도 충분합니다.
+        }
+
+        /**
+         * 최종 미션 생성 완료 버튼 처리
+         */
+        function finishMission() {
+            if (state.obstacles.length === state.obstacleCountTarget && state.obstacleCountTarget > 0) {
+                 state.currentStep = 5;
+                 renderGrid();
+            } else if (state.obstacleCountTarget === 0) {
+                 state.currentStep = 5;
+                 renderGrid();
+            }
+        }
+
+        /**
+         * 앱을 초기 상태로 리셋합니다.
+         */
+        function resetApp() {
+            state = {
+                currentStep: 1,
+                startPos: null,
+                endPos: null,
+                obstacleCountTarget: 3,
+                obstacles: []
+            };
+            // 슬라이더 초기화
+            document.getElementById('obstacle-count').value = 3;
+            document.getElementById('count-value').textContent = 3;
+            // 버튼 비활성화
+            nextButtons[1].disabled = true;
+            nextButtons[2].disabled = true;
+            // UI 갱신
+            renderGrid();
+        }
+
+        // 초기 렌더링
+        window.onload = () => {
+            renderGrid();
+        };
+
+    </script>
+</body>
+</html>
